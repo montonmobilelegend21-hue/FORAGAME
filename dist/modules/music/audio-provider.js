@@ -141,7 +141,10 @@ export class YtDlpYouTubeProvider {
         const child = spawn(this.executable, [
             this.proxyArgument, ...this.cookieArguments, "--no-warnings", "--no-progress", "--no-playlist",
             "--retries", "10", "--fragment-retries", "10", "--extractor-retries", "3", "--socket-timeout", "30",
-            "-f", "bestaudio", "-o", "-", url,
+            // Some YouTube clients expose only a progressive audio+video format.
+            // Prefer audio-only, but fall back to the best combined stream; FFmpeg
+            // downstream already extracts/transcodes its audio.
+            "-f", "bestaudio/best", "-o", "-", url,
         ], { stdio: ["ignore", "pipe", "pipe"] });
         let stderr = "";
         let outputBytes = 0;
