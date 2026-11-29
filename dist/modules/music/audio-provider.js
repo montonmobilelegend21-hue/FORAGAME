@@ -44,6 +44,10 @@ export class YtDlpYouTubeProvider {
     get proxyArgument() {
         return `--proxy=${process.env.YT_DLP_PROXY ?? ""}`;
     }
+    get cookieArguments() {
+        const cookiesPath = process.env.YT_DLP_COOKIES?.trim();
+        return cookiesPath ? ["--cookies", cookiesPath] : [];
+    }
     async resolvePlaylist(input, signal) {
         if (!isYouTubePlaylistUrl(input))
             throw new Error("Masukkan link playlist YouTube HTTPS yang berisi parameter list.");
@@ -135,7 +139,7 @@ export class YtDlpYouTubeProvider {
         if (signal?.aborted)
             throw signal.reason;
         const child = spawn(this.executable, [
-            this.proxyArgument, "--no-warnings", "--no-progress", "--no-playlist",
+            this.proxyArgument, ...this.cookieArguments, "--no-warnings", "--no-progress", "--no-playlist",
             "--retries", "10", "--fragment-retries", "10", "--extractor-retries", "3", "--socket-timeout", "30",
             "-f", "bestaudio", "-o", "-", url,
         ], { stdio: ["ignore", "pipe", "pipe"] });
@@ -183,7 +187,7 @@ export class YtDlpYouTubeProvider {
         return new Promise((resolve, reject) => {
             if (signal?.aborted)
                 return reject(signal.reason);
-            const child = spawn(this.executable, [this.proxyArgument, ...args], { stdio: ["ignore", "pipe", "pipe"] });
+            const child = spawn(this.executable, [this.proxyArgument, ...this.cookieArguments, ...args], { stdio: ["ignore", "pipe", "pipe"] });
             let stdout = "";
             let stderr = "";
             child.stdout.setEncoding("utf8");

@@ -64,6 +64,11 @@ export class YtDlpYouTubeProvider implements MusicAudioProvider {
     return `--proxy=${process.env.YT_DLP_PROXY ?? ""}`;
   }
 
+  private get cookieArguments(): string[] {
+    const cookiesPath = process.env.YT_DLP_COOKIES?.trim();
+    return cookiesPath ? ["--cookies", cookiesPath] : [];
+  }
+
   async resolvePlaylist(input: string, signal?: AbortSignal): Promise<ResolvedPlaylist> {
     if (!isYouTubePlaylistUrl(input)) throw new Error("Masukkan link playlist YouTube HTTPS yang berisi parameter list.");
     const parsed = new URL(input);
@@ -153,7 +158,7 @@ export class YtDlpYouTubeProvider implements MusicAudioProvider {
   private spawnAudioStream(url: string, signal?: AbortSignal): Readable {
     if (signal?.aborted) throw signal.reason;
     const child = spawn(this.executable, [
-      this.proxyArgument, "--no-warnings", "--no-progress", "--no-playlist",
+      this.proxyArgument, ...this.cookieArguments, "--no-warnings", "--no-progress", "--no-playlist",
       "--retries", "10", "--fragment-retries", "10", "--extractor-retries", "3", "--socket-timeout", "30",
       "-f", "bestaudio", "-o", "-", url,
     ], { stdio: ["ignore", "pipe", "pipe"] });
@@ -198,7 +203,7 @@ export class YtDlpYouTubeProvider implements MusicAudioProvider {
   private runJson(args: string[], signal?: AbortSignal): Promise<string> {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) return reject(signal.reason);
-      const child = spawn(this.executable, [this.proxyArgument, ...args], { stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(this.executable, [this.proxyArgument, ...this.cookieArguments, ...args], { stdio: ["ignore", "pipe", "pipe"] });
       let stdout = "";
       let stderr = "";
       child.stdout.setEncoding("utf8");

@@ -3,6 +3,9 @@ coverage/
 .env
 .env.*
 !.env.example
+cookies.txt
+*.cookies.txt
+data/yt-dlp-cookies.txt
 data/*.db
 data/*.db-journal
 data/*.db-wal
