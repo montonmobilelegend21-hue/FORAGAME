@@ -32,6 +32,8 @@ export function createMusicPrefixHandler(players: MusicPlayerManager, panels: No
       if (!voice || (voice.type !== ChannelType.GuildVoice && voice.type !== ChannelType.GuildStageVoice)) {
         await message.reply("Masuk ke voice channel dulu."); return;
       }
+      const channelConflict = player.channelConflict(voice.id);
+      if (channelConflict) { await message.reply(channelConflict); return; }
       const panelReady = panels.showLoading(message, player, query).catch((error: unknown) => {
         const label = error instanceof Error ? error.name : "UnknownError";
         console.warn(`[Music] Could not send loading panel (${label}).`);

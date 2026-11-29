@@ -109,6 +109,11 @@ export const musicPlaylistCommand: BotCommand = {
           return;
         }
         const player = musicPlayers.get(guildId);
+        const channelConflict = player.channelConflict(target.id);
+        if (channelConflict) {
+          await interaction.editReply(channelConflict);
+          return;
+        }
         const panelChannel = interaction.channel;
         if (panelChannel?.isSendable() && "guildId" in panelChannel && panelChannel.guildId === guildId) {
           try {

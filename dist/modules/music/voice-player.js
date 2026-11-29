@@ -39,6 +39,9 @@ export class GuildMusicPlayer {
         });
     }
     async join(channel) {
+        const channelConflict = this.channelConflict(channel.id);
+        if (channelConflict)
+            throw new Error(channelConflict);
         if (this.connection && this.voiceChannel?.id === channel.id)
             return;
         await this.leave();
@@ -234,6 +237,13 @@ export class GuildMusicPlayer {
     get canNavigatePlaylist() { return this.playlistMode && this.playlists.length > 0; }
     get queuedTrackCount() { return this.trackQueue.length; }
     get connectedVoiceChannelId() { return this.voiceChannel?.id ?? null; }
+    channelConflict(requestedChannelId) {
+        const activeChannelId = this.voiceChannel?.id;
+        if (this.running && activeChannelId && activeChannelId !== requestedChannelId) {
+            return `Bot sedang memutar musik di <#${activeChannelId}>. Gunakan voice channel itu atau tunggu playback selesai.`;
+        }
+        return null;
+    }
     pause() {
         if (!this.running || this.paused)
             return false;
