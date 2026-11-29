@@ -1,0 +1,120 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum NewsDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model NewsSource {
+  id                     Int       @id @default(autoincrement())
+  name                   String
+  feedUrl                String    @unique
+  discordChannelId       String?
+  channelActivatedAt     DateTime?
+  initialSyncCompletedAt DateTime?
+  enabled                Boolean   @default(true)
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  articles     Article[]
+  articleLinks ArticleSource[]
+
+  @@index([enabled])
+}
+
+model NewsCategory {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  articles Article[]
+}
+
+model Article {
+  id            Int       @id @default(autoincrement())
+  sourceId      Int
+  categoryId    Int?
+  title         String
+  url           String    @unique
+  guid          String?
+  summary       String?
+  publisherUrl  String?
+  publisherName String?
+  imageUrl      String?
+  authorName    String?
+  publishedAt   DateTime?
+  discoveredAt  DateTime  @default(now())
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  source         NewsSource      @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  category       NewsCategory?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  deliveries     NewsDelivery[]
+  articleSources ArticleSource[]
+
+  @@unique([sourceId, guid])
+  @@index([sourceId, publishedAt])
+  @@index([categoryId, publishedAt])
+  @@index([discoveredAt])
+}
+
+model ArticleSource {
+  articleId Int
+  sourceId  Int
+  guid      String?
+  // Backfilled by migration; the fetcher supplies this for every new source link.
+  createdAt DateTime?
+
+  article Article    @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  source  NewsSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+
+  @@id([articleId, sourceId])
+  @@unique([sourceId, guid])
+  @@index([sourceId, articleId])
+  @@index([sourceId, createdAt])
+}
+
+model NewsDelivery {
+  id               Int                @id @default(autoincrement())
+  articleId        Int
+  channelId        String
+  discordMessageId String?
+  status           NewsDeliveryStatus @default(PENDING)
+  attemptedAt      DateTime?
+  deliveredAt      DateTime?
+  errorMessage     String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@unique([articleId, channelId])
+  @@index([status, createdAt])
+  @@index([channelId, deliveredAt])
+}
+
+model MusicPlaylist {
+  id        String   @id @default(cuid())
+  guildId   String
+  name      String
+  sourceUrl String
+  provider  String   @default("youtube")
+  position  Int
+  tracksJson String  @default("[]")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([guildId, name])
+  @@unique([guildId, position])
+  @@index([guildId, position])
+}
+
