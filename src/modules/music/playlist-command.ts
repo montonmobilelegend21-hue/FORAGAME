@@ -114,12 +114,13 @@ export const musicPlaylistCommand: BotCommand = {
           await interaction.editReply(channelConflict);
           return;
         }
-        const panelChannel = interaction.channel;
-        if (panelChannel?.isSendable() && "guildId" in panelChannel && panelChannel.guildId === guildId) {
+        let panelPosted = false;
+        if (target.isSendable()) {
           try {
-            await musicPanels.showLoadingInChannel(panelChannel, player, selected.name);
+            await musicPanels.showLoadingInChannel(target, player, selected.name);
+            panelPosted = true;
           } catch (error) {
-            console.warn("Could not post the music panel in the command channel.", error);
+            console.warn("Could not post the music panel in the target voice channel.", error);
           }
         }
         try {

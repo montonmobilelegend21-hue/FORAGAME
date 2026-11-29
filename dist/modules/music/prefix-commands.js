@@ -40,10 +40,13 @@ export function createMusicPrefixHandler(players, panels) {
                 await message.reply(channelConflict);
                 return;
             }
-            const panelReady = panels.showLoading(message, player, query).catch((error) => {
-                const label = error instanceof Error ? error.name : "UnknownError";
-                console.warn(`[Music] Could not send loading panel (${label}).`);
-            });
+            let panelPosted = false;
+            const panelReady = voice.isSendable()
+                ? panels.showLoadingInChannel(voice, player, query).then(() => { panelPosted = true; }).catch((error) => {
+                    const label = error instanceof Error ? error.name : "UnknownError";
+                    console.warn(`[Music] Could not send loading panel to the voice channel (${label}).`);
+                })
+                : Promise.resolve();
             try {
                 if (/^\d+$/.test(query)) {
                     await player.playPlaylist(Number(query) - 1, voice, async () => { await panels.refresh(message.guildId); });
@@ -58,6 +61,9 @@ export function createMusicPrefixHandler(players, panels) {
                 }
                 await panelReady;
                 await panels.refresh(message.guildId);
+                if (!panelPosted) {
+                    await message.reply("Musik diputar, tetapi chat voice channel tidak mendukung kirim panel atau bot tidak memiliki izin Send Messages dan Embed Links di sana.");
+                }
             }
             catch (error) {
                 const details = error instanceof Error ? error.message : "Kesalahan tidak diketahui.";
@@ -98,6 +104,13 @@ export function createMusicPrefixHandler(players, panels) {
             await message.reply("Bot keluar dari voice channel.");
             return;
         }
-        await panels.show(message, player);
+        const activeVoiceChannelId = player.connectedVoiceChannelId;
+        const activeVoiceChannel = activeVoiceChannelId
+            ? await message.guild.channels.fetch(activeVoiceChannelId).catch(() => null)
+            : null;
+        if (activeVoiceChannel?.isSendable())
+            await panels.showInChannel(activeVoiceChannel, player);
+        else
+            await panels.show(message, player);
     };
 }
