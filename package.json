@@ -13,7 +13,7 @@
     "db:generate": "prisma generate",
     "db:validate": "prisma validate",
     "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy"
+    "db:deploy": "node scripts/db-deploy.mjs"
   },
   "keywords": [],
   "author": "",
