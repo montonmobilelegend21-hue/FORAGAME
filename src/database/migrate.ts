@@ -15,6 +15,7 @@ export function applyDatabaseMigrations(): void {
   const migrationsPath = path.join(projectRoot, "prisma", "migrations");
 
   mkdirSync(path.dirname(databasePath), { recursive: true });
+  console.log(`[DB] SQLite database: ${databasePath}`);
 
   const database = new Database(databasePath);
   try {
