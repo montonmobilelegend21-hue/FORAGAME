@@ -1,5 +1,5 @@
 import { ApplicationIntegrationType, ChannelType, InteractionContextType, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
-import { addPlaylist, listPlaylists } from "./playlist-service.js";
+import { addPlaylist, deletePlaylist, editPlaylist, listPlaylists } from "./playlist-service.js";
 import { isMissingMusicPlaylistTable, musicMigrationHint } from "./database-errors.js";
 import { musicPlayers } from "./voice-player.js";
 async function reply(interaction, content) {
@@ -29,6 +29,16 @@ function buildPlaylistCommand(name) {
         .setDescription("Tambahkan playlist YouTube")
         .addStringOption((option) => option.setName("name").setDescription("Nama playlist untuk bot").setMaxLength(80).setRequired(true))
         .addStringOption((option) => option.setName("url").setDescription("Link playlist YouTube").setMaxLength(2048).setRequired(true)))
+        .addSubcommand((subcommand) => subcommand
+        .setName("edit")
+        .setDescription("Ubah nama atau link playlist tersimpan")
+        .addIntegerOption((option) => option.setName("playlist").setDescription("Playlist yang akan diubah").setMinValue(1).setAutocomplete(true).setRequired(true))
+        .addStringOption((option) => option.setName("name").setDescription("Nama baru (opsional)").setMaxLength(80))
+        .addStringOption((option) => option.setName("url").setDescription("Link playlist YouTube baru (opsional)").setMaxLength(2048)))
+        .addSubcommand((subcommand) => subcommand
+        .setName("delete")
+        .setDescription("Hapus playlist tersimpan")
+        .addIntegerOption((option) => option.setName("playlist").setDescription("Playlist yang akan dihapus").setMinValue(1).setAutocomplete(true).setRequired(true)))
         .addSubcommand((subcommand) => subcommand.setName("list").setDescription("Lihat playlist server"))
         .addSubcommand((subcommand) => subcommand
         .setName("channel")
@@ -55,6 +65,23 @@ export const musicPlaylistCommand = {
                 const trackCount = JSON.parse(playlist.tracksJson).length;
                 const limited = trackCount >= 500 ? " (batas impor saat ini: 500 lagu)" : "";
                 await interaction.editReply("Playlist **" + playlist.name + "** ditambahkan (" + trackCount + " lagu" + limited + "). Putar dengan `/playlist channel` atau `?play " + (playlist.position + 1) + "`.");
+                return;
+            }
+            if (interaction.options.getSubcommand() === "edit") {
+                await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+                const playlistNumber = interaction.options.getInteger("playlist", true);
+                const name = interaction.options.getString("name") ?? undefined;
+                const url = interaction.options.getString("url") ?? undefined;
+                const updated = await editPlaylist(guildId, playlistNumber, name, url);
+                const tracks = JSON.parse(updated.tracksJson).length;
+                await interaction.editReply(`Playlist nomor ${playlistNumber} diperbarui menjadi **${updated.name}** (${tracks} lagu).`);
+                return;
+            }
+            if (interaction.options.getSubcommand() === "delete") {
+                await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+                const playlistNumber = interaction.options.getInteger("playlist", true);
+                const deleted = await deletePlaylist(guildId, playlistNumber);
+                await interaction.editReply(`Playlist **${deleted.name}** berhasil dihapus. Nomor playlist setelahnya sudah diperbarui.`);
                 return;
             }
             if (interaction.options.getSubcommand() === "channel") {
@@ -106,7 +133,8 @@ export const musicPlaylistCommand = {
         }
     },
     autocomplete: async (interaction) => {
-        if (!interaction.inGuild() || interaction.options.getSubcommand(false) !== "channel") {
+        const subcommand = interaction.options.getSubcommand(false);
+        if (!interaction.inGuild() || !["channel", "edit", "delete"].includes(subcommand ?? "")) {
             if (!interaction.responded)
                 await interaction.respond([]).catch(() => undefined);
             return;

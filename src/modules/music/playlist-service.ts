@@ -3,9 +3,13 @@ import { maxPlaylistTracks, YtDlpYouTubeProvider } from "./audio-provider.js";
 
 const provider = new YtDlpYouTubeProvider();
 
-export async function addPlaylist(guildId: string, nameInput: string, urlInput: string) {
+function validateName(nameInput: string): string {
   const name = nameInput.trim();
   if (!name || name.length > 80) throw new Error("Nama playlist harus 1 sampai 80 karakter.");
+  return name;
+}
+
+async function resolvePlaylist(urlInput: string) {
   const parsedUrl = new URL(urlInput);
   if (parsedUrl.protocol !== "https:" || !["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"].includes(parsedUrl.hostname.toLowerCase())) {
     throw new Error("Masukkan link playlist YouTube HTTPS yang valid.");
@@ -18,11 +22,67 @@ export async function addPlaylist(guildId: string, nameInput: string, urlInput: 
   if (tracks.length >= maxPlaylistTracks) {
     console.warn("[Music] Playlist import reached the current maximum of " + maxPlaylistTracks + " tracks.");
   }
-  return prisma.musicPlaylist.create({ data: { guildId, name, sourceUrl: resolved.webpageUrl, provider: provider.id, position: await nextPosition(guildId), tracksJson: JSON.stringify(tracks) } });
+  return { sourceUrl: resolved.webpageUrl, provider: provider.id, tracksJson: JSON.stringify(tracks), trackCount: tracks.length };
+}
+
+export async function addPlaylist(guildId: string, nameInput: string, urlInput: string) {
+  const name = validateName(nameInput);
+  const resolved = await resolvePlaylist(urlInput);
+  return prisma.musicPlaylist.create({ data: { guildId, name, sourceUrl: resolved.sourceUrl, provider: resolved.provider, position: await nextPosition(guildId), tracksJson: resolved.tracksJson } });
 }
 
 export function listPlaylists(guildId: string) {
   return prisma.musicPlaylist.findMany({ where: { guildId }, orderBy: { position: "asc" } });
+}
+
+export async function editPlaylist(guildId: string, playlistNumber: number, nameInput?: string, urlInput?: string) {
+  if (nameInput === undefined && urlInput === undefined) {
+    throw new Error("Berikan nama baru, link baru, atau keduanya untuk mengedit playlist.");
+  }
+
+  const existing = await prisma.musicPlaylist.findFirst({ where: { guildId, position: playlistNumber - 1 } });
+  if (!existing) throw new Error("Nomor playlist tidak ditemukan. Lihat daftar dengan `/playlist list`.");
+
+  const data: { name?: string; sourceUrl?: string; provider?: string; tracksJson?: string } = {};
+  if (nameInput !== undefined) {
+    const name = validateName(nameInput);
+    const duplicate = await prisma.musicPlaylist.findFirst({
+      where: { guildId, name, id: { not: existing.id } },
+      select: { id: true },
+    });
+    if (duplicate) throw new Error(`Playlist dengan nama **${name}** sudah ada.`);
+    data.name = name;
+  }
+  if (urlInput !== undefined) {
+    const resolved = await resolvePlaylist(urlInput);
+    data.sourceUrl = resolved.sourceUrl;
+    data.provider = resolved.provider;
+    data.tracksJson = resolved.tracksJson;
+  }
+
+  return prisma.musicPlaylist.update({ where: { id: existing.id }, data });
+}
+
+export async function deletePlaylist(guildId: string, playlistNumber: number) {
+  return prisma.$transaction(async (transaction) => {
+    const existing = await transaction.musicPlaylist.findFirst({ where: { guildId, position: playlistNumber - 1 } });
+    if (!existing) throw new Error("Nomor playlist tidak ditemukan. Lihat daftar dengan `/playlist list`.");
+
+    await transaction.musicPlaylist.delete({ where: { id: existing.id } });
+    const following = await transaction.musicPlaylist.findMany({
+      where: { guildId, position: { gt: existing.position } },
+      orderBy: { position: "asc" },
+      select: { id: true, position: true },
+    });
+    for (const playlist of following) {
+      await transaction.musicPlaylist.update({
+        where: { id: playlist.id },
+        data: { position: playlist.position - 1 },
+      });
+    }
+
+    return existing;
+  });
 }
 
 async function nextPosition(guildId: string): Promise<number> {
