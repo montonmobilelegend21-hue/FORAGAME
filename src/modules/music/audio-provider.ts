@@ -155,19 +155,28 @@ export class YtDlpYouTubeProvider implements MusicAudioProvider {
     const child = spawn(this.executable, [
       this.proxyArgument, "--no-warnings", "--no-progress", "--no-playlist",
       "--retries", "10", "--fragment-retries", "10", "--extractor-retries", "3", "--socket-timeout", "30",
-      "-f", "bestaudio/best", "-o", "-", url,
+      "-f", "bestaudio", "-o", "-", url,
     ], { stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";
+    let outputBytes = 0;
     child.stderr!.setEncoding("utf8");
     child.stderr!.on("data", (chunk: string) => { stderr = `${stderr}${chunk}`.slice(-4000); });
+    child.stdout.on("data", (chunk: Buffer) => { outputBytes += chunk.length; });
     child.once("error", (error) => {
       child.stdout.destroy(new Error(`Could not start yt-dlp (${error.message}). Install yt-dlp and ensure it is on PATH.`));
     });
     // Keep an error listener attached even before FFmpeg pipes this stream.
     child.stdout.on("error", () => {});
     child.once("close", (code) => {
-      if (code !== 0 && !child.stdout.destroyed) {
-        child.stdout.destroy(new Error(`yt-dlp audio stream failed (exit ${String(code)}): ${stderr.trim().slice(-1200) || "no details"}`));
+      if (code !== 0) {
+        const details = stderr.trim().slice(-1200) || "no details";
+        console.error(`[Music] yt-dlp audio stream ended (exit ${String(code)}, ${outputBytes} bytes): ${details}`);
+        if (!child.stdout.destroyed) {
+          child.stdout.destroy(new Error(`yt-dlp audio stream failed (exit ${String(code)}): ${details}`));
+        }
+      } else if (outputBytes === 0) {
+        console.error("[Music] yt-dlp audio stream ended successfully without audio data.");
+        if (!child.stdout.destroyed) child.stdout.destroy(new Error("yt-dlp returned an empty audio stream."));
       }
     });
     if (signal) {
