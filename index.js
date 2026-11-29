@@ -1,6 +1,3 @@
 // Bot-Hosting.net starts the root-level `index.js` by default.
-// Load persisted configuration, apply schema migrations, then start the bot.
-await import("dotenv/config");
-const { applyDatabaseMigrations } = await import("./dist/database/migrate.js");
-applyDatabaseMigrations();
-await import("./dist/index.js");
+// Keep it stable while the compiled application lives in dist/.
+import "./dist/index.js";

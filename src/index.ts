@@ -1,4 +1,5 @@
 import "dotenv/config";
+import "./database/migrate-on-load.js";
 import { Client, Events, GatewayIntentBits, MessageFlags } from "discord.js";
 import { commandByName } from "./core/commands/registry.js";
 import { prisma } from "./database/client.js";
