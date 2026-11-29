@@ -447,9 +447,14 @@ export class GuildMusicPlayer {
     this.disposeAudioPipeline();
     const ffmpeg = spawn(process.env.FFMPEG_PATH || "ffmpeg", [
       "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-vn", "-ac", "2", "-ar", "48000", "-c:a", "libopus", "-b:a", "128k", "-f", "ogg", "pipe:1",
-    ], { stdio: ["pipe", "pipe", "ignore"] });
+    ], { stdio: ["pipe", "pipe", "pipe"] });
     this.ffmpeg = ffmpeg;
     this.audioSource = resolved.stream;
+    let ffmpegStderr = "";
+    ffmpeg.stderr?.setEncoding("utf8");
+    ffmpeg.stderr?.on("data", (chunk: string) => {
+      ffmpegStderr = `${ffmpegStderr}${chunk}`.slice(-4000);
+    });
     ffmpeg.once("error", (error) => {
       console.error(`[Music] Could not start FFmpeg (${error.message}).`);
     });
@@ -462,7 +467,10 @@ export class GuildMusicPlayer {
     });
     resolved.stream.pipe(ffmpeg.stdin!);
     ffmpeg.once("close", (code) => {
-      if (code && this.running) console.warn(`[Music] FFmpeg exited with ${code}.`);
+      if (code && this.running) {
+        const details = ffmpegStderr.trim().slice(-1200);
+        console.warn(`[Music] FFmpeg exited with ${code}.${details ? ` ${details}` : ""}`);
+      }
       if (this.ffmpeg === ffmpeg) {
         this.ffmpeg = null;
         this.audioSource?.destroy();
