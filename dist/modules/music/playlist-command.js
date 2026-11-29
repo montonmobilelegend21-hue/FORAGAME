@@ -1,0 +1,124 @@
+import { ApplicationIntegrationType, ChannelType, InteractionContextType, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
+import { addPlaylist, listPlaylists } from "./playlist-service.js";
+import { isMissingMusicPlaylistTable, musicMigrationHint } from "./database-errors.js";
+import { musicPlayers } from "./voice-player.js";
+async function reply(interaction, content) {
+    if (interaction.deferred || interaction.replied)
+        await interaction.editReply({ content });
+    else
+        await interaction.reply({ content, flags: MessageFlags.Ephemeral });
+}
+function buildPlaylistCommand(name) {
+    return new SlashCommandBuilder()
+        .setName(name)
+        .setDescription("Kelola playlist musik server FORAGAME")
+        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(ApplicationIntegrationType.GuildInstall)
+        .addSubcommand((subcommand) => subcommand
+        .setName("add")
+        .setDescription("Tambahkan playlist YouTube")
+        .addStringOption((option) => option.setName("name").setDescription("Nama playlist untuk bot").setMaxLength(80).setRequired(true))
+        .addStringOption((option) => option.setName("url").setDescription("Link playlist YouTube").setMaxLength(2048).setRequired(true)))
+        .addSubcommand((subcommand) => subcommand.setName("list").setDescription("Lihat playlist server"))
+        .addSubcommand((subcommand) => subcommand
+        .setName("channel")
+        .setDescription("Putar playlist tersimpan di voice channel pilihan")
+        .addIntegerOption((option) => option.setName("playlist").setDescription("Cari dan pilih playlist tersimpan").setMinValue(1).setAutocomplete(true).setRequired(true))
+        .addChannelOption((option) => option.setName("channel").setDescription("Voice channel tujuan").addChannelTypes(ChannelType.GuildVoice, ChannelType.GuildStageVoice).setRequired(true)))
+        .addSubcommand((subcommand) => subcommand
+        .setName("out")
+        .setDescription("Keluarkan bot dari voice channel pilihan")
+        .addChannelOption((option) => option.setName("channel").setDescription("Voice channel tempat bot sedang berada").addChannelTypes(ChannelType.GuildVoice, ChannelType.GuildStageVoice).setRequired(true)));
+}
+export const musicPlaylistCommand = {
+    data: buildPlaylistCommand("playlist"),
+    execute: async (interaction) => {
+        const guildId = interaction.guildId;
+        if (!guildId) {
+            await reply(interaction, "Command ini hanya tersedia di server.");
+            return;
+        }
+        try {
+            if (interaction.options.getSubcommand() === "add") {
+                await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+                const playlist = await addPlaylist(guildId, interaction.options.getString("name", true), interaction.options.getString("url", true));
+                const trackCount = JSON.parse(playlist.tracksJson).length;
+                const limited = trackCount >= 500 ? " (batas impor saat ini: 500 lagu)" : "";
+                await interaction.editReply("Playlist **" + playlist.name + "** ditambahkan (" + trackCount + " lagu" + limited + "). Putar dengan `/playlist channel` atau `?play " + (playlist.position + 1) + "`.");
+                return;
+            }
+            if (interaction.options.getSubcommand() === "channel") {
+                await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+                const selectedChannel = interaction.options.getChannel("channel", true);
+                const target = await interaction.guild.channels.fetch(selectedChannel.id);
+                if (!target || (target.type !== ChannelType.GuildVoice && target.type !== ChannelType.GuildStageVoice)) {
+                    await interaction.editReply("Pilih voice channel yang valid.");
+                    return;
+                }
+                const requester = await interaction.guild.members.fetch(interaction.user.id);
+                if (!target.permissionsFor(requester)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect])) {
+                    await interaction.editReply("Kamu perlu izin View Channel dan Connect di voice channel tujuan.");
+                    return;
+                }
+                const index = interaction.options.getInteger("playlist", true) - 1;
+                const playlists = await listPlaylists(guildId);
+                const selected = playlists[index];
+                if (!selected) {
+                    await interaction.editReply("Nomor playlist tidak ditemukan. Lihat nomor yang tersedia dengan /playlist list.");
+                    return;
+                }
+                const player = musicPlayers.get(guildId);
+                await player.playPlaylist(index, target, async () => undefined);
+                await interaction.editReply("▶️ Mulai dari playlist **" + selected.name + "** di <#" + target.id + ">. Setelah itu bot memutar semua playlist tersimpan berurutan dan mengulang dari awal.");
+                return;
+            }
+            if (interaction.options.getSubcommand() === "out") {
+                await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+                const target = interaction.options.getChannel("channel", true);
+                const player = musicPlayers.get(guildId);
+                if (player.connectedVoiceChannelId !== target.id) {
+                    await interaction.editReply("Bot tidak sedang berada di voice channel yang dipilih.");
+                    return;
+                }
+                await player.leave();
+                await interaction.editReply("Bot keluar dari <#" + target.id + ">.");
+                return;
+            }
+            const playlists = await listPlaylists(guildId);
+            await reply(interaction, playlists.length
+                ? playlists.map((playlist, index) => `**${index + 1}. ${playlist.name}** — ${JSON.parse(playlist.tracksJson).length} lagu\n${playlist.sourceUrl}`).join("\n\n")
+                : "Belum ada playlist. Tambahkan dengan `/playlist add`.");
+        }
+        catch (error) {
+            await reply(interaction, isMissingMusicPlaylistTable(error)
+                ? musicMigrationHint
+                : error instanceof Error ? error.message : "Gagal mengelola playlist.");
+        }
+    },
+    autocomplete: async (interaction) => {
+        if (!interaction.inGuild() || interaction.options.getSubcommand(false) !== "channel") {
+            await interaction.respond([]);
+            return;
+        }
+        try {
+            const playlists = await listPlaylists(interaction.guildId);
+            const focused = interaction.options.getFocused(true);
+            const search = String(focused.value).trim().toLocaleLowerCase();
+            const choices = playlists
+                .map((playlist, index) => ({ playlist, index }))
+                .filter(({ playlist, index }) => !search
+                || playlist.name.toLocaleLowerCase().includes(search)
+                || String(index + 1).startsWith(search))
+                .slice(0, 25)
+                .map(({ playlist, index }) => ({
+                name: ((index + 1) + ". " + playlist.name + " (" + JSON.parse(playlist.tracksJson).length + " lagu)").slice(0, 100),
+                value: index + 1,
+            }));
+            await interaction.respond(choices);
+        }
+        catch (error) {
+            console.error("Playlist autocomplete failed.", error);
+            await interaction.respond([]);
+        }
+    },
+};

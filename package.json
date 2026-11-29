@@ -5,10 +5,9 @@
   "private": true,
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json --declaration false --declarationMap false --sourceMap false",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "npm run build && node tests/rss-delivery.test.mjs",
-    "prestart": "npm run build",
     "start": "node dist/index.js",
     "commands:deploy": "node dist/deploy-commands.js",
     "db:generate": "prisma generate",
