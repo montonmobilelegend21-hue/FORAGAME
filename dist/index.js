@@ -25,12 +25,18 @@ client.on(Events.InteractionCreate, async (interaction) => {
         try {
             if (command?.autocomplete)
                 await command.autocomplete(interaction);
-            else
+            else if (!interaction.responded)
                 await interaction.respond([]);
         }
         catch (error) {
-            console.error("Command autocomplete failed.", error);
-            await interaction.respond([]).catch(() => undefined);
+            if (!isAcknowledgedInteractionError(error))
+                console.error("Command autocomplete failed.", error);
+            if (!interaction.responded) {
+                await interaction.respond([]).catch((responseError) => {
+                    if (!isAcknowledgedInteractionError(responseError))
+                        console.error("Could not send empty autocomplete response.", responseError);
+                });
+            }
         }
         return;
     }
@@ -71,16 +77,25 @@ client.on(Events.InteractionCreate, async (interaction) => {
             await interaction.followUp({
                 content: "The command could not be completed. Please try again later.",
                 flags: MessageFlags.Ephemeral,
+            }).catch((responseError) => {
+                if (!isAcknowledgedInteractionError(responseError))
+                    console.error("Could not send command error follow-up.", responseError);
             });
         }
-        else {
+        else if (!interaction.replied) {
             await interaction.reply({
                 content: "The command could not be completed. Please try again later.",
                 flags: MessageFlags.Ephemeral,
+            }).catch((responseError) => {
+                if (!isAcknowledgedInteractionError(responseError))
+                    console.error("Could not send command error response.", responseError);
             });
         }
     }
 });
+function isAcknowledgedInteractionError(error) {
+    return typeof error === "object" && error !== null && "code" in error && error.code === 40060;
+}
 client.on(Events.MessageCreate, async (message) => {
     if (message.author.bot || !message.guild)
         return;

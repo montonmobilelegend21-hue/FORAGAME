@@ -6,8 +6,17 @@ import { isMissingMusicPlaylistTable, musicMigrationHint } from "./database-erro
 import { musicPlayers } from "./voice-player.js";
 
 async function reply(interaction: ChatInputCommandInteraction, content: string): Promise<void> {
-  if (interaction.deferred || interaction.replied) await interaction.editReply({ content });
-  else await interaction.reply({ content, flags: MessageFlags.Ephemeral });
+  try {
+    if (interaction.deferred || interaction.replied) await interaction.editReply({ content });
+    else await interaction.reply({ content, flags: MessageFlags.Ephemeral });
+  } catch (error) {
+    if (isAcknowledgedInteractionError(error)) return;
+    throw error;
+  }
+}
+
+function isAcknowledgedInteractionError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === 40060;
 }
 
 function buildPlaylistCommand(name: string) {
@@ -100,14 +109,15 @@ export const musicPlaylistCommand: BotCommand = {
   },
   autocomplete: async (interaction) => {
     if (!interaction.inGuild() || interaction.options.getSubcommand(false) !== "channel") {
-      await interaction.respond([]);
+      if (!interaction.responded) await interaction.respond([]).catch(() => undefined);
       return;
     }
+    let choices: { name: string; value: number }[] = [];
     try {
       const playlists = await listPlaylists(interaction.guildId);
       const focused = interaction.options.getFocused(true);
       const search = String(focused.value).trim().toLocaleLowerCase();
-      const choices = playlists
+      choices = playlists
         .map((playlist, index) => ({ playlist, index }))
         .filter(({ playlist, index }) => !search
           || playlist.name.toLocaleLowerCase().includes(search)
@@ -117,10 +127,14 @@ export const musicPlaylistCommand: BotCommand = {
           name: ((index + 1) + ". " + playlist.name + " (" + JSON.parse(playlist.tracksJson).length + " lagu)").slice(0, 100),
           value: index + 1,
         }));
-      await interaction.respond(choices);
     } catch (error) {
       console.error("Playlist autocomplete failed.", error);
-      await interaction.respond([]);
+    }
+    if (interaction.responded) return;
+    try {
+      await interaction.respond(choices);
+    } catch (error) {
+      if (!isAcknowledgedInteractionError(error)) console.error("Could not send playlist autocomplete response.", error);
     }
   },
 };
