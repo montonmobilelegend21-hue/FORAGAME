@@ -2,6 +2,7 @@ import { ApplicationIntegrationType, ChannelType, InteractionContextType, Messag
 import { addPlaylist, deletePlaylist, editPlaylist, listPlaylists } from "./playlist-service.js";
 import { isMissingMusicPlaylistTable, musicMigrationHint } from "./database-errors.js";
 import { musicPlayers } from "./voice-player.js";
+import { musicPanels } from "./now-playing-panel.js";
 async function reply(interaction, content) {
     try {
         if (interaction.deferred || interaction.replied)
@@ -105,7 +106,23 @@ export const musicPlaylistCommand = {
                     return;
                 }
                 const player = musicPlayers.get(guildId);
-                await player.playPlaylist(index, target, async () => undefined);
+                const panelChannel = interaction.channel;
+                if (panelChannel?.isSendable() && "guildId" in panelChannel && panelChannel.guildId === guildId) {
+                    try {
+                        await musicPanels.showLoadingInChannel(panelChannel, player, selected.name);
+                    }
+                    catch (error) {
+                        console.warn("Could not post the music panel in the command channel.", error);
+                    }
+                }
+                try {
+                    await player.playPlaylist(index, target, async () => undefined);
+                    await musicPanels.refresh(guildId);
+                }
+                catch (error) {
+                    await musicPanels.showError(guildId, error instanceof Error ? error.message : "Lagu tidak dapat diputar.");
+                    throw error;
+                }
                 await interaction.editReply("▶️ Mulai dari playlist **" + selected.name + "** di <#" + target.id + ">. Setelah itu bot memutar semua playlist tersimpan berurutan dan mengulang dari awal.");
                 return;
             }

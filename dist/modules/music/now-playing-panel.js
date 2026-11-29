@@ -81,10 +81,20 @@ function createControls(player) {
 export class NowPlayingPanelManager {
     panelsByGuild = new Map();
     async show(origin, player) {
-        await this.post(origin, player, null);
+        if (!origin.guildId)
+            return;
+        await this.post(origin.guildId, (payload) => origin.reply(payload), player, null);
     }
     async showLoading(origin, player, query) {
-        await this.post(origin, player, query.slice(0, 240));
+        if (!origin.guildId)
+            return;
+        await this.post(origin.guildId, (payload) => origin.reply(payload), player, query.slice(0, 240));
+    }
+    async showInChannel(channel, player) {
+        await this.post(channel.guildId, (payload) => channel.send(payload), player, null);
+    }
+    async showLoadingInChannel(channel, player, query) {
+        await this.post(channel.guildId, (payload) => channel.send(payload), player, query.slice(0, 240));
     }
     async showError(guildId, error) {
         const panel = this.panelsByGuild.get(guildId);
@@ -94,12 +104,9 @@ export class NowPlayingPanelManager {
         panel.loadingError = error.slice(0, 1000);
         await this.refresh(guildId);
     }
-    async post(origin, player, loadingQuery) {
-        const guildId = origin.guildId;
-        if (!guildId)
-            return;
+    async post(guildId, send, player, loadingQuery) {
         this.removePanel(guildId);
-        const panelMessage = await origin.reply({
+        const panelMessage = await send({
             embeds: [createEmbed(player, { loadingQuery, loadingError: null })],
             components: [createControls(player)],
         });
@@ -175,3 +182,4 @@ export class NowPlayingPanelManager {
         await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
     }
 }
+export const musicPanels = new NowPlayingPanelManager();

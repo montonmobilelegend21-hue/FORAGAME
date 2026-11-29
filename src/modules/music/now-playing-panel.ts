@@ -6,6 +6,8 @@ import {
   MessageFlags,
   type ButtonInteraction,
   type Message,
+  type MessageCreateOptions,
+  type SendableChannels,
 } from "discord.js";
 import type { GuildMusicPlayer } from "./voice-player.js";
 
@@ -115,11 +117,21 @@ export class NowPlayingPanelManager {
   private readonly panelsByGuild = new Map<string, ActivePanel>();
 
   async show(origin: Message, player: GuildMusicPlayer): Promise<void> {
-    await this.post(origin, player, null);
+    if (!origin.guildId) return;
+    await this.post(origin.guildId, (payload) => origin.reply(payload), player, null);
   }
 
   async showLoading(origin: Message, player: GuildMusicPlayer, query: string): Promise<void> {
-    await this.post(origin, player, query.slice(0, 240));
+    if (!origin.guildId) return;
+    await this.post(origin.guildId, (payload) => origin.reply(payload), player, query.slice(0, 240));
+  }
+
+  async showInChannel(channel: SendableChannels & { guildId: string }, player: GuildMusicPlayer): Promise<void> {
+    await this.post(channel.guildId, (payload) => channel.send(payload), player, null);
+  }
+
+  async showLoadingInChannel(channel: SendableChannels & { guildId: string }, player: GuildMusicPlayer, query: string): Promise<void> {
+    await this.post(channel.guildId, (payload) => channel.send(payload), player, query.slice(0, 240));
   }
 
   async showError(guildId: string, error: string): Promise<void> {
@@ -130,11 +142,14 @@ export class NowPlayingPanelManager {
     await this.refresh(guildId);
   }
 
-  private async post(origin: Message, player: GuildMusicPlayer, loadingQuery: string | null): Promise<void> {
-    const guildId = origin.guildId;
-    if (!guildId) return;
+  private async post(
+    guildId: string,
+    send: (payload: MessageCreateOptions) => Promise<Message>,
+    player: GuildMusicPlayer,
+    loadingQuery: string | null,
+  ): Promise<void> {
     this.removePanel(guildId);
-    const panelMessage = await origin.reply({
+    const panelMessage = await send({
       embeds: [createEmbed(player, { loadingQuery, loadingError: null })],
       components: [createControls(player)],
     });
@@ -208,3 +223,5 @@ export class NowPlayingPanelManager {
     await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
   }
 }
+
+export const musicPanels = new NowPlayingPanelManager();

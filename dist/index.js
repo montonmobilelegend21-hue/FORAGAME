@@ -7,13 +7,12 @@ import { startRssFetcherScheduler, stopRssFetcherScheduler } from "./modules/new
 import { runShutdownTasks } from "./core/lifecycle/shutdown.js";
 import { musicPlayers } from "./modules/music/voice-player.js";
 import { createMusicPrefixHandler } from "./modules/music/prefix-commands.js";
-import { NowPlayingPanelManager } from "./modules/music/now-playing-panel.js";
+import { musicPanels } from "./modules/music/now-playing-panel.js";
 const token = process.env.DISCORD_TOKEN;
 if (!token) {
     throw new Error("DISCORD_TOKEN must be configured before starting the bot.");
 }
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] });
-const musicPanels = new NowPlayingPanelManager();
 const handleMusicPrefix = createMusicPrefixHandler(musicPlayers, musicPanels);
 client.once(Events.ClientReady, (readyClient) => {
     console.log(`FORAGAME is ready as ${readyClient.user.tag}.`);
