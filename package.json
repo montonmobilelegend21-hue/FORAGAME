@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "npm run build && node tests/rss-delivery.test.mjs",
+    "prestart": "npm run build",
     "start": "node dist/index.js",
     "commands:deploy": "node dist/deploy-commands.js",
     "db:generate": "prisma generate",
