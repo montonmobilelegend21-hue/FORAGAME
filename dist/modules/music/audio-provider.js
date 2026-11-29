@@ -141,9 +141,16 @@ export class YtDlpYouTubeProvider {
         ], { stdio: ["ignore", "pipe", "pipe"] });
         let stderr = "";
         let outputBytes = 0;
+        let loggedStreamHeader = false;
         child.stderr.setEncoding("utf8");
         child.stderr.on("data", (chunk) => { stderr = `${stderr}${chunk}`.slice(-4000); });
-        child.stdout.on("data", (chunk) => { outputBytes += chunk.length; });
+        child.stdout.on("data", (chunk) => {
+            outputBytes += chunk.length;
+            if (!loggedStreamHeader) {
+                loggedStreamHeader = true;
+                console.info(`[Music] yt-dlp stream header: ${chunk.subarray(0, 16).toString("hex")}`);
+            }
+        });
         child.once("error", (error) => {
             child.stdout.destroy(new Error(`Could not start yt-dlp (${error.message}). Install yt-dlp and ensure it is on PATH.`));
         });
