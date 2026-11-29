@@ -1,18 +1,17 @@
 import "dotenv/config";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig, env } from "prisma/config";
+import { defineConfig } from "prisma/config";
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
-const configuredDatabaseUrl = env("DATABASE_URL");
-
-if (!configuredDatabaseUrl.startsWith("file:")) {
-  throw new Error("DATABASE_URL must be a SQLite file URL");
-}
+const configuredDatabaseUrl = process.env.DATABASE_URL;
+const databaseUrl = configuredDatabaseUrl?.startsWith("file:")
+  ? configuredDatabaseUrl
+  : "file:./data/foragame.db";
 
 const databasePath = path.resolve(
   projectRoot,
-  configuredDatabaseUrl.slice("file:".length),
+  databaseUrl.slice("file:".length),
 );
 
 export default defineConfig({

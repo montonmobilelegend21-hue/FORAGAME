@@ -5,10 +5,13 @@ import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "../generated/prisma/client.js";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const databaseUrl = process.env.DATABASE_URL;
+const configuredDatabaseUrl = process.env.DATABASE_URL;
+const databaseUrl = configuredDatabaseUrl?.startsWith("file:")
+  ? configuredDatabaseUrl
+  : "file:./data/foragame.db";
 
-if (!databaseUrl?.startsWith("file:")) {
-  throw new Error("DATABASE_URL must be a SQLite file URL");
+if (configuredDatabaseUrl && !configuredDatabaseUrl.startsWith("file:")) {
+  console.warn("DATABASE_URL is not a SQLite file URL; using file:./data/foragame.db.");
 }
 
 // Resolve DATABASE_URL from the project root, matching prisma.config.ts.
