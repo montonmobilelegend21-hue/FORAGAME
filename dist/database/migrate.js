@@ -40,9 +40,22 @@ export function applyDatabaseMigrations() {
             const migrationFile = path.join(migrationsPath, migrationName, "migration.sql");
             const sql = readFileSync(migrationFile);
             const checksum = createHash("sha256").update(sql).digest("hex");
+            const canonicalChecksum = createHash("sha256")
+                .update(sql.toString("utf8").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), "utf8")
+                .digest("hex");
             const existing = applied.get(migrationName);
             if (existing) {
                 if (existing.checksum !== checksum) {
+                    // This migration was applied on Windows with a UTF-8 BOM and CRLF,
+                    // while deployment tools may store the same SQL as UTF-8/LF.
+                    // Accept only this known historical checksum and verify normalized SQL.
+                    const knownWindowsChecksum = migrationName === "20261129130000_music_playlists"
+                        && existing.checksum === "e251ab6b488af3aabc0804e6b70bc3f6cf4801f3b7101b5d7e4863a887abe6e0"
+                        && canonicalChecksum === "d3fb5f59e867f4871c63949c6ce61c70471a4315b0cc3436eb896abbeffb3640";
+                    if (knownWindowsChecksum) {
+                        console.warn(`[DB] Migration ${migrationName} has an equivalent checksum after normalizing BOM/line endings.`);
+                        continue;
+                    }
                     throw new Error(`Applied migration ${migrationName} has changed; refusing to continue.`);
                 }
                 continue;
