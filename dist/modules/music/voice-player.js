@@ -2,7 +2,7 @@ import { AudioPlayerStatus, NoSubscriberBehavior, StreamType, createAudioPlayer,
 import { PermissionFlagsBits } from "discord.js";
 import { spawn } from "node:child_process";
 import { prisma } from "../../database/client.js";
-import { ExternalThenYouTubeProvider } from "./fallback-provider.js";
+import { ExternalSpotifyYouTubeProvider } from "./fallback-provider.js";
 export class GuildMusicPlayer {
     provider;
     connection = null;
@@ -28,7 +28,7 @@ export class GuildMusicPlayer {
     trackAbortRetries = 0;
     currentTrackQueued = false;
     voiceChannel = null;
-    constructor(provider = new ExternalThenYouTubeProvider()) {
+    constructor(provider = new ExternalSpotifyYouTubeProvider()) {
         this.provider = provider;
         this.audioPlayer = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause } });
         this.audioPlayer.on("error", (error) => console.error(`[Music] Audio player: ${error.message}`));
@@ -115,7 +115,7 @@ export class GuildMusicPlayer {
             const resolved = await this.provider.resolve(query, abort.signal);
             if (generation !== this.generation || !this.running)
                 return null;
-            this.currentTrack = { query, title: resolved.title, url: resolved.webpageUrl, durationSeconds: resolved.durationSeconds, ...(resolved.source ? { source: resolved.source } : {}) };
+            this.currentTrack = { query, title: resolved.title, url: resolved.webpageUrl, durationSeconds: resolved.durationSeconds, ...(resolved.source ? { source: resolved.source } : {}), ...(resolved.spotifyUrl ? { spotifyUrl: resolved.spotifyUrl } : {}) };
             this.currentTrackQueued = false;
             await this.startAudio(resolved);
             this.playbackOffsetMs = 0;
@@ -204,6 +204,29 @@ export class GuildMusicPlayer {
             throw error;
         }
     }
+    async playExternalLibrary(tracks, channel, reply) {
+        if (tracks.length === 0)
+            throw new Error("Folder external storage belum memiliki file musik yang didukung.");
+        await this.join(channel);
+        this.trackQueue.length = 0;
+        this.running = false;
+        this.playlistMode = false;
+        this.loopAllPlaylists = false;
+        this.stopCurrent();
+        this.playlists = [{
+                name: `External · Acak (${tracks.length} lagu)`,
+                sourceUrl: "external://library",
+                loop: false,
+                entries: tracks.map((track) => ({ query: track.query, title: track.title, url: track.query })),
+            }];
+        this.playlistIndex = 0;
+        this.trackIndex = 0;
+        this.currentTrackQueued = false;
+        this.running = true;
+        this.playlistMode = true;
+        this.paused = false;
+        await this.playCurrent(false, reply, true);
+    }
     addPlaylist(name, sourceUrl, tracks) {
         if (this.playlists.some((playlist) => playlist.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
             throw new Error("Nama playlist itu sudah dipakai di server ini.");
@@ -228,6 +251,18 @@ export class GuildMusicPlayer {
     get isPlaying() { return this.running; }
     get isPaused() { return this.paused; }
     get activePlaylistName() { return this.playlistMode ? this.playlists[this.playlistIndex]?.name ?? null : null; }
+    get playlistNavigationInfo() {
+        if (!this.playlistMode)
+            return null;
+        const playlist = this.playlists[this.playlistIndex];
+        return playlist ? {
+            name: playlist.name,
+            playlistIndex: this.playlistIndex,
+            playlistCount: this.playlists.length,
+            trackIndex: this.trackIndex,
+            trackCount: playlist.entries.length,
+        } : null;
+    }
     get playbackPositionSeconds() {
         const elapsed = this.playbackStartedAtMs > 0 ? Date.now() - this.playbackStartedAtMs : 0;
         const duration = this.currentTrack?.durationSeconds;
@@ -306,6 +341,22 @@ export class GuildMusicPlayer {
         void this.playCurrent(false).catch((error) => console.error("[Music] Previous-track transition failed.", error));
         return true;
     }
+    nextPlaylist() { return this.navigatePlaylist(1); }
+    previousPlaylist() { return this.navigatePlaylist(-1); }
+    navigatePlaylist(direction) {
+        if (!this.running || !this.playlistMode || this.playlists.length < 2)
+            return false;
+        this.suppressIdleTransition = true;
+        this.stopCurrent();
+        this.suppressIdleTransition = false;
+        this.playlistIndex = (this.playlistIndex + direction + this.playlists.length) % this.playlists.length;
+        this.trackIndex = 0;
+        this.running = true;
+        this.playlistMode = true;
+        this.loopAllPlaylists = true;
+        void this.playCurrent(false).catch((error) => console.error("[Music] Playlist navigation failed.", error));
+        return true;
+    }
     async stop() {
         this.running = false;
         this.playlistMode = false;
@@ -337,7 +388,7 @@ export class GuildMusicPlayer {
                 resolved.stream.destroy();
                 return;
             }
-            this.currentTrack = { ...entry, title: resolved.title, url: resolved.webpageUrl, durationSeconds: resolved.durationSeconds, ...(resolved.source ? { source: resolved.source } : {}) };
+            this.currentTrack = { ...entry, title: resolved.title, url: resolved.webpageUrl, durationSeconds: resolved.durationSeconds, ...(resolved.source ? { source: resolved.source } : {}), ...(resolved.spotifyUrl ? { spotifyUrl: resolved.spotifyUrl } : {}) };
             await this.startAudio(resolved);
             this.trackAbortRetries = 0;
             this.playbackOffsetMs = 0;
@@ -434,7 +485,7 @@ export class GuildMusicPlayer {
                 resolved.stream.destroy();
                 return;
             }
-            this.currentTrack = { query, title: resolved.title, url: resolved.webpageUrl, durationSeconds: resolved.durationSeconds, ...(resolved.source ? { source: resolved.source } : {}) };
+            this.currentTrack = { query, title: resolved.title, url: resolved.webpageUrl, durationSeconds: resolved.durationSeconds, ...(resolved.source ? { source: resolved.source } : {}), ...(resolved.spotifyUrl ? { spotifyUrl: resolved.spotifyUrl } : {}) };
             await this.startAudio(resolved);
             this.playbackOffsetMs = 0;
             this.playbackStartedAtMs = Date.now();

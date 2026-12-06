@@ -14,69 +14,115 @@ function createProgressBar(position, duration) {
     const width = 20;
     const ratio = duration && duration > 0 ? Math.min(1, position / duration) : 0;
     const filled = Math.floor(ratio * width);
-    return `${"▰".repeat(filled)}${"▱".repeat(width - filled)}`;
+    return `${"\u25B0".repeat(filled)}${"\u25B1".repeat(width - filled)}`;
 }
 function createEmbed(player, panel) {
     const track = player.nowPlaying;
     if (panel?.loadingQuery) {
         return new EmbedBuilder()
             .setColor(0xf0b232)
-            .setAuthor({ name: "FORAGAME · MUSIC PLAYER" })
-            .setTitle("Mencari lagu…")
-            .setDescription(`🔎 **${panel.loadingQuery.slice(0, 240)}**\n\nMenyiapkan koneksi voice dan audio YouTube.`);
+            .setAuthor({ name: "FORAGAME \u00B7 MUSIC PLAYER" })
+            .setTitle("Mencari musik...")
+            .setDescription(`\u{1F50E} **${panel.loadingQuery.slice(0, 240)}**\n\nMencari di koleksi musik dan menyiapkan audio untuk diputar.`);
     }
     if (!track) {
         if (panel?.loadingError) {
             return new EmbedBuilder()
                 .setColor(0xed4245)
-                .setAuthor({ name: "FORAGAME · MUSIC PLAYER" })
+                .setAuthor({ name: "FORAGAME \u00B7 MUSIC PLAYER" })
                 .setTitle("Lagu tidak dapat diputar")
                 .setDescription(panel.loadingError.slice(0, 1000));
         }
         return new EmbedBuilder()
             .setColor(0x5865f2)
-            .setAuthor({ name: "FORAGAME · MUSIC PLAYER" })
+            .setAuthor({ name: "FORAGAME \u00B7 MUSIC PLAYER" })
             .setTitle("Tidak ada lagu diputar")
             .setDescription("Gunakan `?play <judul atau link YouTube>` untuk mulai mendengarkan.");
     }
     const position = player.playbackPositionSeconds;
     const duration = track.durationSeconds;
-    const status = player.isPaused ? "⏸️ Dijeda" : "🔊 Sedang diputar";
-    const durationLabel = duration === null ? `${formatTime(position)} · LIVE` : `${formatTime(position)} / ${formatTime(duration)}`;
+    const status = player.isPaused ? "\u23F8\uFE0F Dijeda" : "\u{1F50A} Sedang diputar";
+    const durationLabel = duration === null ? `${formatTime(position)} \u00B7 LIVE` : `${formatTime(position)} / ${formatTime(duration)}`;
     const playlist = player.activePlaylistName;
     const embed = new EmbedBuilder()
         .setColor(player.isPaused ? 0xf0b232 : 0x5865f2)
-        .setAuthor({ name: "FORAGAME · MUSIC PLAYER" })
+        .setAuthor({ name: "FORAGAME \u00B7 MUSIC PLAYER" })
         .setTitle(track.title.slice(0, 256))
         .setDescription(`${status}\n\n\`${createProgressBar(position, duration)}\`\n\`${durationLabel}\``)
-        .addFields({ name: "Sumber", value: playlist ? `Playlist · **${playlist}**` : track.source ?? "YouTube", inline: true }, ...(player.queuedTrackCount > 0 ? [{ name: "Antrean", value: `${player.queuedTrackCount} lagu menunggu`, inline: true }] : []))
-        .setFooter({ text: "Progress diperbarui otomatis · gunakan tombol untuk mengontrol musik" });
+        .addFields({ name: "Sumber", value: playlist ? `Playlist \u00B7 **${playlist}**` : track.source ?? "YouTube", inline: true }, ...(track.spotifyUrl ? [{ name: "Spotify", value: `[Open in Spotify](${track.spotifyUrl})`, inline: true }] : []), ...(player.queuedTrackCount > 0 ? [{ name: "Antrean", value: `${player.queuedTrackCount} lagu menunggu`, inline: true }] : []))
+        .setFooter({ text: "Progress diperbarui otomatis \u00B7 gunakan tombol untuk mengontrol musik" });
     if (/^https?:\/\//i.test(track.url))
         embed.setURL(track.url);
     return embed;
 }
+function createPlainPanel(player, loadingQuery, loadingError) {
+    if (loadingQuery)
+        return `**FORAGAME · MUSIC PLAYER**\n🔎 Mencari musik: **${loadingQuery.slice(0, 240)}**\nMenyiapkan audio untuk diputar.`;
+    const track = player.nowPlaying;
+    if (!track)
+        return loadingError
+            ? `**FORAGAME · MUSIC PLAYER**\n❌ Lagu tidak dapat diputar\n${loadingError.slice(0, 1000)}`
+            : "**FORAGAME · MUSIC PLAYER**\nTidak ada lagu diputar.";
+    const status = player.isPaused ? "⏸️ Dijeda" : "🔊 Sedang diputar";
+    const time = track.durationSeconds === null
+        ? `${formatTime(player.playbackPositionSeconds)} · LIVE`
+        : `${formatTime(player.playbackPositionSeconds)} / ${formatTime(track.durationSeconds)}`;
+    return `**FORAGAME · MUSIC PLAYER**\n**${track.title.slice(0, 256)}**\n${status} · ${time}\nSumber: ${player.activePlaylistName ? `Playlist · ${player.activePlaylistName}` : track.source ?? "YouTube"}`;
+}
 function createControls(player) {
     return new ActionRowBuilder().addComponents(new ButtonBuilder()
         .setCustomId(`${panelId}previous`)
-        .setEmoji("⏮️")
+        .setEmoji("\u23EE\uFE0F")
         .setLabel("Previous")
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(!player.canNavigatePlaylist || !player.nowPlaying), new ButtonBuilder()
         .setCustomId(`${panelId}${player.isPaused ? "resume" : "pause"}`)
-        .setEmoji(player.isPaused ? "▶️" : "⏸️")
+        .setEmoji(player.isPaused ? "\u25B6\uFE0F" : "\u23F8\uFE0F")
         .setLabel(player.isPaused ? "Play" : "Pause")
         .setStyle(ButtonStyle.Primary)
         .setDisabled(!player.nowPlaying), new ButtonBuilder()
         .setCustomId(`${panelId}next`)
-        .setEmoji("⏭️")
+        .setEmoji("\u23ED\uFE0F")
         .setLabel("Next")
         .setStyle(ButtonStyle.Secondary)
-        .setDisabled(!player.canNavigatePlaylist || !player.nowPlaying), new ButtonBuilder()
+        // skip() also works for a normal single-track playback or queued track;
+        // playlist navigation is not required for the Next control.
+        .setDisabled(!player.nowPlaying), new ButtonBuilder()
         .setCustomId(`${panelId}stop`)
-        .setEmoji("⏹️")
+        .setEmoji("\u23F9\uFE0F")
         .setLabel("Stop")
         .setStyle(ButtonStyle.Danger)
         .setDisabled(!player.nowPlaying));
+}
+function createPlaylistEmbed(player) {
+    const info = player.playlistNavigationInfo;
+    const embed = new EmbedBuilder()
+        .setColor(0x57f287)
+        .setAuthor({ name: "FORAGAME \u00B7 PLAYLIST CONTROL" });
+    if (!info) {
+        return embed
+            .setTitle("Tidak ada playlist aktif")
+            .setDescription("Panel ini akan menampilkan navigasi saat playlist sedang diputar.");
+    }
+    return embed
+        .setTitle(info.name.slice(0, 256))
+        .setDescription(`Playlist **${info.playlistIndex + 1} / ${info.playlistCount}**\nLagu **${info.trackIndex + 1} / ${info.trackCount}** sedang diputar.`)
+        .setFooter({ text: "Gunakan tombol untuk pindah playlist; pemutaran dimulai dari lagu pertama." });
+}
+function createPlaylistControls(player) {
+    const info = player.playlistNavigationInfo;
+    const disabled = !info || info.playlistCount < 2;
+    return new ActionRowBuilder().addComponents(new ButtonBuilder()
+        .setCustomId(`${panelId}playlist-previous`)
+        .setEmoji("\u23EE\uFE0F")
+        .setLabel("Playlist sebelumnya")
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(disabled), new ButtonBuilder()
+        .setCustomId(`${panelId}playlist-next`)
+        .setEmoji("\u23ED\uFE0F")
+        .setLabel("Playlist berikutnya")
+        .setStyle(ButtonStyle.Primary)
+        .setDisabled(disabled));
 }
 export class NowPlayingPanelManager {
     panelsByGuild = new Map();
@@ -105,11 +151,24 @@ export class NowPlayingPanelManager {
         await this.refresh(guildId);
     }
     async post(guildId, send, player, loadingQuery) {
-        this.removePanel(guildId);
-        const panelMessage = await send({
-            embeds: [createEmbed(player, { loadingQuery, loadingError: null })],
-            components: [createControls(player)],
-        });
+        const components = [createControls(player)];
+        let panelMessage;
+        let plainText = false;
+        try {
+            panelMessage = await send({
+                embeds: [createEmbed(player, { loadingQuery, loadingError: null })],
+                components,
+            });
+        }
+        catch (error) {
+            const details = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+            console.warn(`[Music] Rich player panel send failed; retrying as a text panel (${details}).`);
+            panelMessage = await send({
+                content: createPlainPanel(player, loadingQuery, null),
+                components,
+            });
+            plainText = true;
+        }
         const timer = setInterval(() => {
             void this.refresh(guildId).catch((error) => {
                 const label = error instanceof Error ? error.name : "UnknownError";
@@ -117,13 +176,25 @@ export class NowPlayingPanelManager {
             });
         }, refreshIntervalMs);
         timer.unref();
-        this.panelsByGuild.set(guildId, { guildId, message: panelMessage, player, timer, loadingQuery, loadingError: null });
+        this.removePanel(guildId);
+        this.panelsByGuild.set(guildId, {
+            guildId,
+            message: panelMessage,
+            playlistMessage: null,
+            send,
+            player,
+            timer,
+            loadingQuery,
+            loadingError: null,
+            plainText,
+            refreshQueue: Promise.resolve(),
+        });
     }
     async handleInteraction(interaction) {
         if (!interaction.customId.startsWith(panelId))
             return false;
         const panel = interaction.guildId ? this.panelsByGuild.get(interaction.guildId) : undefined;
-        if (!panel || panel.message.id !== interaction.message.id) {
+        if (!panel || (panel.message.id !== interaction.message.id && panel.playlistMessage?.id !== interaction.message.id)) {
             await interaction.reply({ content: "Panel ini sudah tidak aktif. Gunakan `?nowplaying` untuk panel terbaru.", flags: MessageFlags.Ephemeral });
             return true;
         }
@@ -136,6 +207,14 @@ export class NowPlayingPanelManager {
             case "next":
                 if (!panel.player.skip())
                     await this.followUp(interaction, "Tidak ada lagu yang sedang diputar.");
+                break;
+            case "playlist-previous":
+                if (!panel.player.previousPlaylist())
+                    await this.followUp(interaction, "Tidak ada playlist lain sebelumnya.");
+                break;
+            case "playlist-next":
+                if (!panel.player.nextPlaylist())
+                    await this.followUp(interaction, "Tidak ada playlist lain berikutnya.");
                 break;
             case "pause":
                 if (!panel.player.pause())
@@ -158,14 +237,51 @@ export class NowPlayingPanelManager {
         const panel = this.panelsByGuild.get(guildId);
         if (!panel)
             return;
+        const refreshTask = panel.refreshQueue.then(() => this.refreshPanel(panel));
+        panel.refreshQueue = refreshTask.catch((error) => {
+            const label = error instanceof Error ? error.message : "UnknownError";
+            console.warn(`[Music] Panel refresh failed (${label}).`);
+        });
+        await panel.refreshQueue;
+    }
+    async refreshPanel(panel) {
+        if (this.panelsByGuild.get(panel.guildId) !== panel)
+            return;
         if (panel.player.nowPlaying) {
             panel.loadingQuery = null;
             panel.loadingError = null;
         }
-        await panel.message.edit({
-            embeds: [createEmbed(panel.player, panel)],
-            components: [createControls(panel.player)],
-        });
+        const updates = [panel.message.edit(panel.plainText
+                ? { content: createPlainPanel(panel.player, panel.loadingQuery, panel.loadingError), embeds: [], components: [createControls(panel.player)] }
+                : { embeds: [createEmbed(panel.player, panel)], components: [createControls(panel.player)] })];
+        if (panel.player.playlistNavigationInfo) {
+            if (!panel.playlistMessage) {
+                const playlistMessage = await panel.send({
+                    embeds: [createPlaylistEmbed(panel.player)],
+                    components: [createPlaylistControls(panel.player)],
+                });
+                if (this.panelsByGuild.get(panel.guildId) === panel)
+                    panel.playlistMessage = playlistMessage;
+            }
+            else {
+                updates.push(panel.playlistMessage.edit({
+                    embeds: [createPlaylistEmbed(panel.player)],
+                    components: [createPlaylistControls(panel.player)],
+                }));
+            }
+        }
+        else if (panel.playlistMessage) {
+            const oldPlaylistMessage = panel.playlistMessage;
+            panel.playlistMessage = null;
+            updates.push(oldPlaylistMessage.delete().catch(() => undefined));
+        }
+        const results = await Promise.allSettled(updates);
+        for (const result of results) {
+            if (result.status === "rejected") {
+                const label = result.reason instanceof Error ? result.reason.message : "UnknownError";
+                console.warn(`[Music] One player panel could not be updated (${label}).`);
+            }
+        }
     }
     stopAll() {
         for (const panel of this.panelsByGuild.values())

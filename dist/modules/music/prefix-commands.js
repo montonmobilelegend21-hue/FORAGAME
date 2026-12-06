@@ -1,6 +1,15 @@
 import { ChannelType, PermissionFlagsBits } from "discord.js";
 import { isMissingMusicPlaylistTable, musicMigrationHint } from "./database-errors.js";
-import { isYouTubePlaylistUrl } from "./audio-provider.js";
+import { isSpotifyPlaylistUrl, isYouTubePlaylistUrl } from "./audio-provider.js";
+import { externalMusicLibrary } from "./external-storage-provider.js";
+import { canRunMessageCommand } from "../command-permissions/store.js";
+function shuffle(items) {
+    for (let index = items.length - 1; index > 0; index -= 1) {
+        const swapIndex = Math.floor(Math.random() * (index + 1));
+        [items[index], items[swapIndex]] = [items[swapIndex], items[index]];
+    }
+    return items;
+}
 export function createMusicPrefixHandler(players, panels) {
     return async (message) => {
         const [rawCommand, ...args] = message.content.slice(1).trim().split(/\s+/);
@@ -11,6 +20,7 @@ export function createMusicPrefixHandler(players, panels) {
                 "`?play <judul atau link YouTube>` / `?p <judul atau link>` — putar lagu atau antrekan request.",
                 "`?play <link playlist YouTube>` — putar playlist satu kali.",
                 "`?play <nomor playlist>` — putar playlist tersimpan.",
+                "`?play extern` / `?p e` — putar koleksi external secara acak tanpa pengulangan.",
                 "`?pause`, `?resume`, `?skip`, `?previous` — kontrol playback.",
                 "`?stop`, `?leave`, `?nowplaying` / `?np` — hentikan, keluar, atau tampilkan panel.",
                 "`/playlist add`, `/playlist list`, `/playlist channel`, `/playlist out` — kelola playlist dan voice channel.",
@@ -19,6 +29,14 @@ export function createMusicPrefixHandler(players, panels) {
         }
         if (!command || !["play", "p", "skip", "previous", "prev", "pause", "resume", "stop", "leave", "nowplaying", "np"].includes(command))
             return;
+        const permissionCommand = command === "p" ? "?play"
+            : command === "prev" ? "?previous"
+                : command === "np" ? "?nowplaying"
+                    : `?${command}`;
+        if (!await canRunMessageCommand(message, permissionCommand)) {
+            await message.reply("Kamu tidak memiliki permission untuk menggunakan command ini di channel tersebut.");
+            return;
+        }
         if (!message.member?.permissions.has(PermissionFlagsBits.Connect)) {
             await message.reply("Kamu perlu izin Connect di voice channel.");
             return;
@@ -41,17 +59,45 @@ export function createMusicPrefixHandler(players, panels) {
                 return;
             }
             let panelPosted = false;
-            const panelReady = voice.isSendable()
-                ? panels.showLoadingInChannel(voice, player, query).then(() => { panelPosted = true; }).catch((error) => {
-                    const label = error instanceof Error ? error.name : "UnknownError";
-                    console.warn(`[Music] Could not send loading panel to the voice channel (${label}).`);
-                })
-                : Promise.resolve();
+            let panelFailure = "";
+            const panelReady = (async () => {
+                if (voice.isSendable()) {
+                    try {
+                        await panels.showLoadingInChannel(voice, player, query);
+                        panelPosted = true;
+                        return;
+                    }
+                    catch (error) {
+                        const details = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+                        panelFailure = details;
+                        console.warn(`[Music] Could not send loading panel to the voice channel (${details}); trying the command channel.`);
+                    }
+                }
+                if (message.channel.isSendable() && message.channel.id !== voice.id) {
+                    try {
+                        await panels.showLoadingInChannel(message.channel, player, query);
+                        panelPosted = true;
+                    }
+                    catch (error) {
+                        const details = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+                        panelFailure = details;
+                        console.warn(`[Music] Could not send loading panel to the command channel (${details}).`);
+                    }
+                }
+            })();
             try {
-                if (/^\d+$/.test(query)) {
+                if (/^(?:extern|e)$/i.test(query.trim())) {
+                    const tracks = await externalMusicLibrary.listLibraryTracks();
+                    if (tracks.length === 0)
+                        throw new Error("Folder external storage belum memiliki file musik yang didukung.");
+                    const shuffledTracks = shuffle(tracks);
+                    await player.playExternalLibrary(shuffledTracks, voice, async () => { await panels.refresh(message.guildId); });
+                    await message.reply(`🎲 Memutar **${shuffledTracks.length} lagu unik** dari external secara acak, masing-masing satu kali sampai selesai.`);
+                }
+                else if (/^\d+$/.test(query)) {
                     await player.playPlaylist(Number(query) - 1, voice, async () => { await panels.refresh(message.guildId); });
                 }
-                else if (isYouTubePlaylistUrl(query)) {
+                else if (isYouTubePlaylistUrl(query) || isSpotifyPlaylistUrl(query)) {
                     await player.playPlaylistUrl(query, voice, async () => { await panels.refresh(message.guildId); });
                 }
                 else {
@@ -62,7 +108,7 @@ export function createMusicPrefixHandler(players, panels) {
                 await panelReady;
                 await panels.refresh(message.guildId);
                 if (!panelPosted) {
-                    await message.reply("Musik diputar, tetapi chat voice channel tidak mendukung kirim panel atau bot tidak memiliki izin Send Messages dan Embed Links di sana.");
+                    await message.reply(`Musik diputar, tetapi panel gagal dikirim${panelFailure ? ` (${panelFailure.slice(0, 250)})` : ""}.`);
                 }
             }
             catch (error) {

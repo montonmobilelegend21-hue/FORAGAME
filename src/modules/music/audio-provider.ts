@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { Readable } from "node:stream";
 
 export const maxPlaylistTracks = 500;
+export const maxDownloadDurationSeconds = 30 * 60;
 
 export interface ResolvedAudio {
   stream: Readable;
@@ -9,6 +10,7 @@ export interface ResolvedAudio {
   webpageUrl: string;
   durationSeconds: number | null;
   source?: string;
+  spotifyUrl?: string;
 }
 
 export interface ResolvedPlaylist {
@@ -30,6 +32,17 @@ export function isYouTubePlaylistUrl(value: string): boolean {
     return url.protocol === "https:"
       && ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"].includes(url.hostname.toLowerCase())
       && Boolean(url.searchParams.get("list"));
+  } catch {
+    return false;
+  }
+}
+
+export function isSpotifyPlaylistUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:"
+      && ["open.spotify.com", "www.open.spotify.com"].includes(url.hostname.toLowerCase())
+      && /^\/(?:intl-[a-z]{2}\/)?playlist\/[A-Za-z0-9]+/i.test(url.pathname);
   } catch {
     return false;
   }
@@ -59,6 +72,50 @@ export class YtDlpYouTubeProvider implements MusicAudioProvider {
   readonly id = "youtube";
   private readonly metadataByUrl = new Map<string, { title: string; webpage_url: string; duration?: number }>();
   constructor(private readonly executable = process.env.YT_DLP_PATH || "yt-dlp") {}
+
+  async inspectVideo(url: string, signal?: AbortSignal): Promise<{ title: string; webpageUrl: string; durationSeconds: number | null }> {
+    if (!/^https:\/\/(?:www\.)?(?:youtube\.com|youtu\.be)\//i.test(url)) {
+      throw new Error("Masukkan tautan video YouTube HTTPS yang valid.");
+    }
+    const output = await this.runJson(["--no-warnings", "--no-playlist", "--dump-single-json", url], signal);
+    const info = JSON.parse(output) as { title?: string; webpage_url?: string; duration?: number };
+    return {
+      title: cleanDisplayTitle(info.title?.trim() || "YouTube audio"),
+      webpageUrl: info.webpage_url || url,
+      durationSeconds: Number.isFinite(info.duration) ? Math.floor(info.duration!) : null,
+    };
+  }
+
+  async downloadToFile(url: string, outputPath: string, signal?: AbortSignal, onProgress?: (percent: number | null) => void): Promise<{ title: string; webpageUrl: string }> {
+    if (!/^https:\/\/(?:www\.)?(?:youtube\.com|youtu\.be)\//i.test(url)) {
+      throw new Error("Masukkan tautan video YouTube HTTPS yang valid.");
+    }
+    const info = await this.inspectVideo(url, signal);
+    await new Promise<void>((resolve, reject) => {
+      if (signal?.aborted) return reject(signal.reason);
+      const child = spawn(this.executable, [
+        this.proxyArgument, ...this.cookieArguments, "--no-warnings", "--newline", "--progress", "--progress-template", "download:FORABOT_PROGRESS:%(progress._percent_str)s", "--no-playlist",
+        "--retries", "10", "--fragment-retries", "10", "--extractor-retries", "3", "--socket-timeout", "30",
+        "-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "0", "-o", outputPath, url,
+      ], { stdio: ["ignore", "ignore", "pipe"] });
+      let stderr = "";
+      child.stderr!.setEncoding("utf8");
+      child.stderr!.on("data", (chunk: string) => {
+        stderr = `${stderr}${chunk}`.slice(-4000);
+        for (const match of chunk.matchAll(/FORABOT_PROGRESS:\s*([0-9]+(?:\.[0-9]+)?)%/g)) onProgress?.(Number(match[1]));
+      });
+      child.once("error", (error) => reject(new Error(`Could not start yt-dlp (${error.message}). Check YT_DLP_PATH.`)));
+      const stop = (): void => { child.kill(); };
+      child.once("close", (code) => {
+        signal?.removeEventListener("abort", stop);
+        if (signal?.aborted) reject(signal.reason);
+        else if (code === 0) resolve();
+        else reject(new Error(`yt-dlp failed (exit ${String(code)}): ${stderr.trim().slice(-1200) || "no details"}`));
+      });
+      signal?.addEventListener("abort", stop, { once: true });
+    });
+    return { title: info.title, webpageUrl: info.webpageUrl };
+  }
 
   private get proxyArgument(): string {
     return `--proxy=${process.env.YT_DLP_PROXY ?? ""}`;
@@ -115,7 +172,15 @@ export class YtDlpYouTubeProvider implements MusicAudioProvider {
   }
 
   async resolve(query: string, signal?: AbortSignal): Promise<ResolvedAudio> {
-    const found = await this.findVideo(query, signal);
+    return this.resolveWithSearch(query, signal, true);
+  }
+
+  async resolveCatalogMatch(query: string, signal?: AbortSignal): Promise<ResolvedAudio> {
+    return this.resolveWithSearch(query, signal, false);
+  }
+
+  private async resolveWithSearch(query: string, signal: AbortSignal | undefined, preferLyrics: boolean): Promise<ResolvedAudio> {
+    const found = await this.findVideo(query, signal, preferLyrics);
     const info = found.title
       ? found
       : this.metadataByUrl.get(found.url)
@@ -130,9 +195,9 @@ export class YtDlpYouTubeProvider implements MusicAudioProvider {
     };
   }
 
-  private async findVideo(query: string, signal?: AbortSignal): Promise<{ url: string; title?: string; webpage_url?: string; duration?: number }> {
+  private async findVideo(query: string, signal?: AbortSignal, preferLyrics = true): Promise<{ url: string; title?: string; webpage_url?: string; duration?: number }> {
     if (/^https:\/\/(?:www\.)?(?:youtube\.com|youtu\.be)\//i.test(query)) return { url: query };
-    const searchQuery = /\blyrics?\b/i.test(query) ? query : `${query} lyrics`;
+    const searchQuery = !preferLyrics || /\blyrics?\b/i.test(query) ? query : `${query} lyrics`;
     const output = await this.runJson(["--no-warnings", "--flat-playlist", "--dump-single-json", `ytsearch5:${searchQuery}`], signal);
     const result = JSON.parse(output) as { entries?: Array<{ webpage_url?: string; url?: string; title?: string; duration?: number } | null> };
     const entry = result.entries

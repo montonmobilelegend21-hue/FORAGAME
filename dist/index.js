@@ -8,11 +8,15 @@ import { runShutdownTasks } from "./core/lifecycle/shutdown.js";
 import { musicPlayers } from "./modules/music/voice-player.js";
 import { createMusicPrefixHandler } from "./modules/music/prefix-commands.js";
 import { musicPanels } from "./modules/music/now-playing-panel.js";
+import { canRunCommand } from "./modules/command-permissions/store.js";
 const token = process.env.DISCORD_TOKEN;
 if (!token) {
     throw new Error("DISCORD_TOKEN must be configured before starting the bot.");
 }
-const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] });
+const client = new Client({
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+    rest: { timeout: 120_000 },
+});
 const handleMusicPrefix = createMusicPrefixHandler(musicPlayers, musicPanels);
 client.once(Events.ClientReady, (readyClient) => {
     console.log(`FORAGAME is ready as ${readyClient.user.tag}.`);
@@ -68,6 +72,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
     if (!command)
         return;
     try {
+        if (!await canRunCommand(interaction, interaction.commandName)) {
+            await interaction.reply({ content: "Kamu tidak memiliki permission untuk menggunakan command ini.", flags: MessageFlags.Ephemeral });
+            return;
+        }
         await command.execute(interaction);
     }
     catch (error) {

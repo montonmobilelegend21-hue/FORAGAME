@@ -1,0 +1,151 @@
+{
+  "1567494524031340544": {
+    "playlist": {
+      "everyone": false,
+      "roles": {},
+      "channels": {
+        "defaults": {
+          "text": false,
+          "voice": false
+        },
+        "overrides": {
+          "1573812590826623016": true
+        }
+      }
+    },
+    "download": {
+      "everyone": true,
+      "roles": {},
+      "channels": {
+        "defaults": {
+          "text": false,
+          "voice": false
+        },
+        "overrides": {
+          "1578208007928553532": true
+        }
+      }
+    },
+    "?play": {
+      "roles": {},
+      "channels": {
+        "defaults": {
+          "voice": true
+        },
+        "overrides": {}
+      }
+    },
+    "?skip": {
+      "roles": {},
+      "channels": {
+        "defaults": {
+          "voice": true
+        },
+        "overrides": {}
+      }
+    },
+    "?previous": {
+      "roles": {},
+      "channels": {
+        "defaults": {
+          "voice": true
+        },
+        "overrides": {}
+      }
+    },
+    "?pause": {
+      "roles": {},
+      "channels": {
+        "defaults": {
+          "voice": true
+        },
+        "overrides": {}
+      }
+    },
+    "?resume": {
+      "roles": {},
+      "channels": {
+        "defaults": {
+          "voice": true
+        },
+        "overrides": {}
+      }
+    },
+    "?stop": {
+      "roles": {},
+      "channels": {
+        "defaults": {
+          "voice": true
+        },
+        "overrides": {}
+      }
+    },
+    "?leave": {
+      "roles": {},
+      "channels": {
+        "defaults": {
+          "voice": true
+        },
+        "overrides": {}
+      }
+    },
+    "?nowplaying": {
+      "roles": {},
+      "channels": {
+        "defaults": {
+          "voice": true
+        },
+        "overrides": {}
+      }
+    },
+    "announce": {
+      "everyone": false,
+      "roles": {},
+      "channels": {
+        "defaults": {
+          "text": false,
+          "voice": false
+        },
+        "overrides": {
+          "1573812590826623016": true
+        }
+      }
+    },
+    "news-source": {
+      "roles": {},
+      "channels": {
+        "defaults": {
+          "text": false,
+          "voice": false
+        },
+        "overrides": {
+          "1573812590826623016": true
+        }
+      }
+    },
+    "news-test": {
+      "roles": {},
+      "channels": {
+        "defaults": {
+          "text": false,
+          "voice": false
+        },
+        "overrides": {
+          "1573812590826623016": true
+        }
+      }
+    },
+    "external-add-music": {
+      "roles": {},
+      "channels": {
+        "defaults": {
+          "text": false,
+          "voice": false
+        },
+        "overrides": {
+          "1573812590826623016": true
+        }
+      }
+    }
+  }
+}
