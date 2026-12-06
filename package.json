@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "foragame-bot",
   "version": "0.1.0",
   "description": "Modular monolith Discord bot for the FORAGAME community.",
@@ -20,9 +20,10 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1185.0",
+    "@discordjs/voice": "^0.19.2",
     "@prisma/adapter-better-sqlite3": "7.10.1",
     "@prisma/client": "7.10.1",
-    "@discordjs/voice": "^0.19.2",
     "better-sqlite3": "^12.11.1",
     "discord.js": "^14.28.1",
     "dotenv": "^18.0.10",

@@ -4,13 +4,14 @@ import path from "node:path";
 import { EmbedBuilder, InteractionContextType, MessageFlags, SlashCommandBuilder } from "discord.js";
 import { isYouTubePlaylistUrl, maxDownloadDurationSeconds, YtDlpYouTubeProvider } from "./audio-provider.js";
 import { externalMusicLibrary, getMusicLibraryRoot } from "./external-storage-provider.js";
+import { uploadTrackToR2 } from "./r2-library-storage.js";
 const provider = new YtDlpYouTubeProvider();
 const maxBatchLinks = 50;
 const maxTextFileBytes = 1024 * 1024;
 const guide = [
     "**Simpan musik ke koleksi external**",
     "Kirim tautan satu video YouTube atau file `.txt` dengan satu tautan per baris. Playlist dan video berdurasi lebih dari 30 menit tidak diterima.",
-    "Audio disimpan sebagai MP3 di folder `MUSIC_LIBRARY_PATH` dan tidak dikirim sebagai lampiran Discord.",
+    "Audio disimpan sebagai MP3, diunggah ke Cloudflare R2, lalu manifest koleksi diperbarui otomatis.",
 ].join("\n");
 function statusPanel(title, state, detail) {
     return new EmbedBuilder()
@@ -117,7 +118,8 @@ async function downloadOne(url, root, onProgress) {
             await rm(outputPath, { force: true });
             return { title, outputPath: null, duplicateOf: path.basename(duplicateAfterDownload.filePath) };
         }
-        return { title, outputPath };
+        const mediaUrl = await uploadTrackToR2(outputPath, title);
+        return { title, outputPath, mediaUrl };
     }
     catch (error) {
         await rm(outputPath, { force: true }).catch(() => undefined);
@@ -166,6 +168,7 @@ async function addFromLinkFile(interaction, attachment, root) {
                 url: link.url,
                 title: downloaded.title,
                 ...(downloaded.outputPath ? { fileName: path.basename(downloaded.outputPath) } : {}),
+                ...(downloaded.mediaUrl ? { mediaUrl: downloaded.mediaUrl } : {}),
                 ...(downloaded.duplicateOf ? { duplicateOf: downloaded.duplicateOf } : {}),
             });
         }
@@ -188,7 +191,7 @@ async function addFromLinkFile(interaction, attachment, root) {
         `Gagal: ${failures.length}`,
         "",
         "BERHASIL:",
-        ...(successes.length ? successes.filter((result) => result.fileName).map((result) => `Baris ${result.line} | ${result.title} | ${result.fileName}`) : ["Tidak ada"]),
+        ...(successes.length ? successes.filter((result) => result.fileName).map((result) => `Baris ${result.line} | ${result.title} | ${result.fileName} | ${result.mediaUrl}`) : ["Tidak ada"]),
         "",
         "DUPLIKAT DILEWATI:",
         ...(duplicates.length ? duplicates.map((result) => `Baris ${result.line} | ${result.title} | sudah ada: ${result.duplicateOf}`) : ["Tidak ada"]),
@@ -224,7 +227,7 @@ async function addFromLinkFile(interaction, attachment, root) {
 export const externalAddMusicCommand = {
     data: new SlashCommandBuilder()
         .setName("external-add-music")
-        .setDescription("Unduh audio YouTube dan simpan ke koleksi musik local")
+        .setDescription("Unduh audio YouTube, unggah ke Cloudflare R2, dan perbarui manifest")
         .setContexts(InteractionContextType.Guild)
         .addStringOption((option) => option
         .setName("url")
@@ -316,9 +319,10 @@ export const externalAddMusicCommand = {
                 });
                 return;
             }
+            const mediaUrl = await uploadTrackToR2(outputPath, title);
             await interaction.editReply({
                 embeds: [
-                    statusPanel(title, "success", `Audio berhasil disimpan ke koleksi external.\nLokasi: \`${path.relative(process.cwd(), outputPath) || outputPath}\``),
+                    statusPanel(title, "success", `Audio berhasil diunggah ke Cloudflare R2 dan manifest diperbarui.\nURL: ${mediaUrl}`),
                     new EmbedBuilder().setColor(0x5865f2).setDescription(guide),
                 ],
             });

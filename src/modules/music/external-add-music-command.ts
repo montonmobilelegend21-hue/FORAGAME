@@ -7,6 +7,7 @@ import type { ChatInputCommandInteraction } from "discord.js";
 import type { BotCommand } from "../../core/commands/types.js";
 import { isYouTubePlaylistUrl, maxDownloadDurationSeconds, YtDlpYouTubeProvider } from "./audio-provider.js";
 import { externalMusicLibrary, getMusicLibraryRoot } from "./external-storage-provider.js";
+import { uploadTrackToR2 } from "./r2-library-storage.js";
 
 const provider = new YtDlpYouTubeProvider();
 const maxBatchLinks = 50;
@@ -14,7 +15,7 @@ const maxTextFileBytes = 1024 * 1024;
 const guide = [
   "**Simpan musik ke koleksi external**",
   "Kirim tautan satu video YouTube atau file `.txt` dengan satu tautan per baris. Playlist dan video berdurasi lebih dari 30 menit tidak diterima.",
-  "Audio disimpan sebagai MP3 di folder `MUSIC_LIBRARY_PATH` dan tidak dikirim sebagai lampiran Discord.",
+  "Audio disimpan sebagai MP3, diunggah ke Cloudflare R2, lalu manifest koleksi diperbarui otomatis.",
 ].join("\n");
 
 function statusPanel(title: string, state: "processing" | "success" | "failed" | "duplicate", detail: string): EmbedBuilder {
@@ -73,7 +74,7 @@ async function createOutputPath(root: string, title: string, videoId: string): P
 }
 
 interface BatchLink { line: number; url: string }
-interface BatchResult { line: number; url: string; title?: string; fileName?: string; duplicateOf?: string; error?: string }
+interface BatchResult { line: number; url: string; title?: string; fileName?: string; mediaUrl?: string; duplicateOf?: string; error?: string }
 
 async function readLinkFile(attachment: Attachment): Promise<BatchLink[]> {
   if (!attachment.name.toLowerCase().endsWith(".txt")) throw new Error("Lampirkan file berformat `.txt`.");
@@ -95,7 +96,7 @@ async function readLinkFile(attachment: Attachment): Promise<BatchLink[]> {
   return links;
 }
 
-async function downloadOne(url: string, root: string, onProgress?: (percent: number | null) => void): Promise<{ title: string; outputPath: string | null; duplicateOf?: string }> {
+async function downloadOne(url: string, root: string, onProgress?: (percent: number | null) => void): Promise<{ title: string; outputPath: string | null; duplicateOf?: string; mediaUrl?: string }> {
   if (!/^https:\/\/(?:www\.)?(?:youtube\.com|youtu\.be)\//i.test(url)) throw new Error("Baris ini bukan tautan video YouTube HTTPS yang valid.");
   if (isYouTubePlaylistUrl(url)) throw new Error("Tautan playlist tidak didukung; kirim link satu video.");
   const metadata = await provider.inspectVideo(url);
@@ -117,7 +118,8 @@ async function downloadOne(url: string, root: string, onProgress?: (percent: num
       await rm(outputPath, { force: true });
       return { title, outputPath: null, duplicateOf: path.basename(duplicateAfterDownload.filePath) };
     }
-    return { title, outputPath };
+    const mediaUrl = await uploadTrackToR2(outputPath, title);
+    return { title, outputPath, mediaUrl };
   } catch (error) {
     await rm(outputPath, { force: true }).catch(() => undefined);
     throw error;
@@ -163,6 +165,7 @@ async function addFromLinkFile(interaction: ChatInputCommandInteraction, attachm
         url: link.url,
         title: downloaded.title,
         ...(downloaded.outputPath ? { fileName: path.basename(downloaded.outputPath) } : {}),
+        ...(downloaded.mediaUrl ? { mediaUrl: downloaded.mediaUrl } : {}),
         ...(downloaded.duplicateOf ? { duplicateOf: downloaded.duplicateOf } : {}),
       });
     } catch (error) {
@@ -185,7 +188,7 @@ async function addFromLinkFile(interaction: ChatInputCommandInteraction, attachm
     `Gagal: ${failures.length}`,
     "",
     "BERHASIL:",
-    ...(successes.length ? successes.filter((result) => result.fileName).map((result) => `Baris ${result.line} | ${result.title} | ${result.fileName}`) : ["Tidak ada"]),
+    ...(successes.length ? successes.filter((result) => result.fileName).map((result) => `Baris ${result.line} | ${result.title} | ${result.fileName} | ${result.mediaUrl}`) : ["Tidak ada"]),
     "",
     "DUPLIKAT DILEWATI:",
     ...(duplicates.length ? duplicates.map((result) => `Baris ${result.line} | ${result.title} | sudah ada: ${result.duplicateOf}`) : ["Tidak ada"]),
@@ -222,7 +225,7 @@ async function addFromLinkFile(interaction: ChatInputCommandInteraction, attachm
 export const externalAddMusicCommand: BotCommand = {
   data: new SlashCommandBuilder()
     .setName("external-add-music")
-    .setDescription("Unduh audio YouTube dan simpan ke koleksi musik local")
+    .setDescription("Unduh audio YouTube, unggah ke Cloudflare R2, dan perbarui manifest")
     .setContexts(InteractionContextType.Guild)
     .addStringOption((option) => option
       .setName("url")
@@ -316,9 +319,10 @@ export const externalAddMusicCommand: BotCommand = {
         });
         return;
       }
+      const mediaUrl = await uploadTrackToR2(outputPath, title);
       await interaction.editReply({
         embeds: [
-          statusPanel(title, "success", `Audio berhasil disimpan ke koleksi external.\nLokasi: \`${path.relative(process.cwd(), outputPath) || outputPath}\``),
+          statusPanel(title, "success", `Audio berhasil diunggah ke Cloudflare R2 dan manifest diperbarui.\nURL: ${mediaUrl}`),
           new EmbedBuilder().setColor(0x5865f2).setDescription(guide),
         ],
       });
